@@ -1,0 +1,66 @@
+%%{init: {"theme":"base","themeCSS":".actor-line { stroke-dasharray: 5 5; }","themeVariables":{"fontFamily":"Arial","actorBkg":"#edf4ff","actorBorder":"#547398","actorLineColor":"#a7b6c7","actorTextColor":"#172b42","signalTextColor":"#172b42","noteBkgColor":"#fff7df"},"sequence":{"mirrorActors":false}}}%%
+sequenceDiagram
+    actor P as Игрок
+    participant UI as Панель автобоя
+    participant L as LÖVE / main.lua
+    participant R as Runner
+    participant A as Адаптер
+    participant S as Планировщик / стратегия
+    participant G as Balatro / очередь событий
+
+    Note over P,G: Показаны вызовы разных кадров, а не один синхронный стек.<br/>Runner обновляется из обёртки Game.update после игры.
+    P->>UI: Выбрать стратегию (F7), нажать Start (F8)
+    UI->>R: start()
+    R-->>UI: WAIT_READY
+
+    L->>G: G:update(dt)
+    G-->>L: Обновлены игра и ввод
+    L->>R: update(dt)
+    R->>A: ready(), snapshot()
+    A-->>R: Снимок с версией и ID карт
+    R->>S: planner.create(snapshot, strategy_id)
+    loop Пока поиск не завершён, в следующих кадрах
+        L->>G: G:update(dt)
+        G-->>L: Возврат
+        L->>R: update(dt)
+        R->>A: ready(), snapshot()
+        A-->>R: Актуален / изменился
+        break Снимок изменился или игра занята
+            R->>UI: Отбросить поиск, WAIT_READY
+        end
+        opt Снимок актуален
+            R->>S: planner.step в пределах бюджета
+            S-->>R: Не готово либо решение
+        end
+    end
+
+    R->>A: preview(decision)
+    A->>G: Выделить карты плана
+    R->>UI: Показать причину и оценку
+    Note over L,R: PREVIEW: план виден 0,4 с.<br/>Кадры продолжаются.<br/>Stop или изменение снимка<br/>отменяют план и снимают выделение.
+    L->>R: update(dt) после показа плана
+    Note over R,A: Перейти в WAIT_RESULT до вызова callback
+    R->>A: execute(decision)
+    alt Снимок актуален и действие допустимо
+        A->>G: Сверить выделение, обновить проверку кнопки
+        G-->>A: Итоговый набор и доступность
+        A->>G: Штатный callback play / discard
+        G-->>A: Возврат, эффекты остаются в очереди
+        A-->>R: accepted
+        loop Следующие кадры до результата
+            L->>G: G:update(dt), обработка событий и анимаций
+            G-->>L: Возврат
+            L->>R: update(dt)
+            R->>A: progress(), ready(), ended()
+            A-->>R: Выполняется / завершено / конец блайнда
+        end
+        R->>UI: WAIT_READY либо OFF в конце блайнда
+    else План устарел или недопустим
+        A-->>R: stale / rejected с причиной
+        R->>UI: Пересчитать план либо PAUSED
+    end
+
+    P->>UI: Stop в любой момент
+    UI->>R: stop()
+    R-->>UI: OFF
+    Note over R,G: Новые команды запрещены.<br/>Если игра уже приняла ход, он заканчивается штатно.

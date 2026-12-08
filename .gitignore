@@ -1,0 +1,6 @@
+*.log
+*.zip
+__pycache__/
+.DS_Store
+.vscode/
+test-results/
